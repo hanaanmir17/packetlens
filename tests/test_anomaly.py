@@ -137,14 +137,34 @@ def test_flood_respects_absolute_minimum_packet_floor():
     assert findings == []
 
 
+def test_flood_is_detected_when_capture_has_few_pairs():
+    """The suspect pair must not count towards its own baseline. If it does,
+    its ratio to the average can never exceed the number of pairs, so a small
+    capture hides even an extreme flood."""
+    records = [_rec(i, float(i), "1.1.1.1", "2.2.2.2") for i in range(4)]
+    records += [_rec(100 + i, i * 0.005, "9.9.9.9", "3.3.3.3") for i in range(300)]
+
+    findings = detect_flood(records, multiplier=5.0, time_window=10.0, min_packets=50)
+
+    assert [(f["src_ip"], f["dst_ip"]) for f in findings] == [("9.9.9.9", "3.3.3.3")]
+    assert findings[0]["evidence"]["average_peak_across_pairs"] == 4
+    assert findings[0]["evidence"]["multiplier_over_average"] == 75
+
+
+def test_two_equally_busy_pairs_are_not_flagged_as_flood():
+    records = [_rec(i, i * 0.01, "1.1.1.1", "2.2.2.2") for i in range(200)]
+    records += [_rec(200 + i, i * 0.01, "2.2.2.2", "1.1.1.1") for i in range(200)]
+    assert detect_flood(records, multiplier=5.0, time_window=10.0, min_packets=50) == []
+
+
 def test_flood_detector_handles_empty_input():
     assert detect_flood([]) == []
 
 
 def test_flood_detector_handles_single_pair_no_baseline():
     records = [_rec(i, i * 0.01, "9.9.9.9", "3.3.3.3") for i in range(10)]
-    # With only one pair there is nothing to compare against; average
-    # equals the pair's own count so it can never exceed multiplier*average.
+    # With only one pair there is no other traffic to compare against, so
+    # the detector cannot say whether the rate is unusual.
     findings = detect_flood(records, multiplier=5.0, time_window=10.0, min_packets=5)
     assert findings == []
 

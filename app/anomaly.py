@@ -28,7 +28,6 @@ Two detectors are implemented:
 """
 from __future__ import annotations
 
-import statistics
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
@@ -170,17 +169,18 @@ def detect_flood(
         times = sorted(group["timestamp"].tolist())
         pair_max_counts[(src_ip, dst_ip)] = _max_sliding_window_count(times, time_window)
 
-    if not pair_max_counts:
+    # A single pair has no other traffic to be compared against.
+    if len(pair_max_counts) < 2:
         return []
 
-    counts = list(pair_max_counts.values())
-    average = statistics.mean(counts)
+    total = sum(pair_max_counts.values())
+    other_pairs = len(pair_max_counts) - 1
 
     findings: List[Dict[str, Any]] = []
-    if average <= 0:
-        return findings
-
     for (src_ip, dst_ip), max_count in pair_max_counts.items():
+        # Leave the pair out of its own baseline: including it caps the ratio
+        # at the number of pairs, which hides floods in small captures.
+        average = (total - max_count) / other_pairs
         if max_count >= min_packets and max_count > multiplier * average:
             findings.append({
                 "type": "flood",
